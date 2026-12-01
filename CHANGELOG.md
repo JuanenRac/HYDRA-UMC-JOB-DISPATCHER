@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.3.2] - The hold of the queue is checked against the contract shared with the
 
 - **The hold of the queue is checked against the contract shared with the orchestrator:** `src/api/testdata/job-dispatcher-hold.json` is a byte copy of the fixture of HYDRA-UMC-SDK. Test added.
 - **The whole queue can be held:** with `{"hold": {"enabled": true}}` in the configuration file (off by default), `POST /dispatch/hold` stops every new assignment (`POST /dispatch` answers `423`), `GET /dispatch/hold` says whether it is held and `POST /dispatch/release` releases it with the token of the API or an admin identity only. The hold survives a restart with `-db`, and `held`/`released` are announced as events. A job already on a robot goes on: this stops the queue, not a machine. Tests added.
