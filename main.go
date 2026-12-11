@@ -371,6 +371,6 @@ func main() {
 	}
 	// http.ListenAndServe has no timeouts: a client that opens a connection and never finishes a
 	// request would hold it (and a goroutine) for ever.
-	httpServer := newHTTPServer(*addr, server, limits)
+	httpServer := newHTTPServer(*addr, guardHost(server, *addr, *token != "" || *serverIdentityKeyFile != ""), limits)
 	log.Fatal(httpServer.ListenAndServe())
 }

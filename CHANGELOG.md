@@ -2,6 +2,10 @@
 
 All notable changes to this project are documented here.
 
+## [Unreleased]
+
+- **A web page can no longer use this service through the browser of its own machine:** with no token configured, a page opened on the same computer could point its domain at 127.0.0.1 (DNS rebinding) and reach the HTTP API. While the service listens on loopback with no token, a request whose `Host` or `Origin` header does not name this machine now gets `421`; `HYDRA_UMC_JOB_DISPATCHER_ALLOWED_HOSTS` lists other names to accept (comma separated). A service with a token is not affected.
+
 ## [0.3.2] - The hold of the queue is checked against the contract shared with the
 
 - **The hold of the queue is checked against the contract shared with the orchestrator:** `src/api/testdata/job-dispatcher-hold.json` is a byte copy of the fixture of HYDRA-UMC-SDK. Test added.
