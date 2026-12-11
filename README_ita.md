@@ -19,7 +19,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Go-1.21%2B-00ADD8.svg" alt="Go">
   <img src="https://img.shields.io/badge/Architecture-Event--Driven-blue.svg" alt="Architecture">
   <img src="https://img.shields.io/badge/Tests-382%20passing-2ea44f.svg" alt="Tests">
-  <img src="https://img.shields.io/badge/Version-0.3.2-0f6cbd.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.3.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
 
@@ -33,7 +33,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| Versione | `0.3.2` |
+| Versione | `0.3.3` |
 | Maturità | Funzionale |
 | Test | 382 (`go test ./...`) |
 | Tecnologia | Go / priority queue / HTTP API / SQLite (modernc.org/sqlite, pure Go) |
@@ -269,6 +269,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── main.go / version.go                         ingresso, opzioni e versione
 ├── main_test.go                                 test del punto di ingresso
 ├── server_limits.go / server_limits_test.go     i limiti di tempo e dimensione del server HTTP e i loro test
+├── hostguard.go / hostguard_test.go             rifiuta un Host estraneo su loopback, e test
 ├── reload.go / reload_test.go                   rilegge il file di configurazione e i suoi test
 ├── health_grpc.go / health_grpc_test.go         le impostazioni del servizio di salute gRPC e i loro test
 ├── go.mod / go.sum                              modulo Go e checksum

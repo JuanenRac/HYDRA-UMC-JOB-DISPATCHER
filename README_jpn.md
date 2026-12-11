@@ -19,7 +19,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Go-1.21%2B-00ADD8.svg" alt="Go">
   <img src="https://img.shields.io/badge/Architecture-Event--Driven-blue.svg" alt="Architecture">
   <img src="https://img.shields.io/badge/Tests-382%20passing-2ea44f.svg" alt="Tests">
-  <img src="https://img.shields.io/badge/Version-0.3.2-0f6cbd.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.3.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
 
@@ -33,7 +33,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| バージョン | `0.3.2` |
+| バージョン | `0.3.3` |
 | 成熟度 | 機能する |
 | テスト | 382 (`go test ./...`) |
 | 技術 | Go / priority queue / HTTP API / SQLite (modernc.org/sqlite, pure Go) |
@@ -273,6 +273,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── main.go / version.go                         エントリー、オプション、バージョン
 ├── main_test.go                                 エントリーのテスト
 ├── server_limits.go / server_limits_test.go     HTTP サーバーの時間・サイズ制限とそのテスト
+├── hostguard.go / hostguard_test.go             ループバックで他の Host を拒否、テスト
 ├── reload.go / reload_test.go                   設定ファイルの再読み込みとそのテスト
 ├── health_grpc.go / health_grpc_test.go         gRPC ヘルスサービスの設定とそのテスト
 ├── go.mod / go.sum                              Go モジュールとチェックサム

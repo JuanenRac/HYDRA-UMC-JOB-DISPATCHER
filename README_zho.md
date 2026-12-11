@@ -19,7 +19,7 @@ GPL-3.0-or-later - see LICENSE
   <img src="https://img.shields.io/badge/Go-1.21%2B-00ADD8.svg" alt="Go">
   <img src="https://img.shields.io/badge/Architecture-Event--Driven-blue.svg" alt="Architecture">
   <img src="https://img.shields.io/badge/Tests-382%20passing-2ea44f.svg" alt="Tests">
-  <img src="https://img.shields.io/badge/Version-0.3.2-0f6cbd.svg" alt="Version">
+  <img src="https://img.shields.io/badge/Version-0.3.3-0f6cbd.svg" alt="Version">
   <img src="https://img.shields.io/badge/Maturity-functional-0F6CBD.svg" alt="Maturity">
 </p>
 
@@ -33,7 +33,7 @@ GPL-3.0-or-later - see LICENSE
 
 | | |
 |---|---|
-| 版本 | `0.3.2` |
+| 版本 | `0.3.3` |
 | 成熟度 | 可用 |
 | 测试 | 382 (`go test ./...`) |
 | 技术栈 | Go / priority queue / HTTP API / SQLite (modernc.org/sqlite, pure Go) |
@@ -271,6 +271,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── main.go / version.go                         入口、选项和版本
 ├── main_test.go                                 入口的测试
 ├── server_limits.go / server_limits_test.go     HTTP 服务器的时间与大小限制及其测试
+├── hostguard.go / hostguard_test.go             在回环地址拒绝外来 Host，及测试
 ├── reload.go / reload_test.go                   重新读取配置文件及其测试
 ├── health_grpc.go / health_grpc_test.go         gRPC 健康服务的设置及其测试
 ├── go.mod / go.sum                              Go 模块与校验和

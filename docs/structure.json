@@ -304,6 +304,20 @@
           }
         },
         {
+          "name": "hostguard.go  hostguard_test.go",
+          "tree_name": "hostguard.go / hostguard_test.go",
+          "desc": {
+            "en": "refuses a foreign Host on loopback, and tests",
+            "es": "rechaza un Host ajeno en loopback, y pruebas",
+            "de": "weist fremden Host auf Loopback ab, mit Tests",
+            "fr": "refuse un Host étranger en loopback, et tests",
+            "it": "rifiuta un Host estraneo su loopback, e test",
+            "ja": "ループバックで他の Host を拒否、テスト",
+            "zh": "在回环地址拒绝外来 Host，及测试",
+            "pt": "recusa um Host alheio em loopback, e testes"
+          }
+        },
+        {
           "name": "reload.go  reload_test.go",
           "tree_name": "reload.go / reload_test.go",
           "desc": {
