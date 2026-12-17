@@ -4,7 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
-- **The statement coverage of the Go tests has a floor that does not go down:** the new workflow `coverage-floor.yml` runs every test of the module with a coverage profile and fails when the share of statements that ran is under `docs/coverage_threshold.json` (`tools/hold_coverage_floor.py`, generated protocol buffer code not counted).
+- **The statement coverage of the Go tests has a floor that does not go down:** the new workflow `coverage-floor.yml` runs every test of the module with a coverage profile and fails when the share of statements that ran is under `docs/coverage_threshold.json` (89 at first) (`tools/hold_coverage_floor.py`, generated protocol buffer code not counted).
 
 - **More tests for the gaps the coverage report showed:** the hold of assignments (kept, restored, refused when it cannot be saved, in memory and in SQLite), the closed and damaged database paths of the store, the configuration reload route (local callers only, a file that is not valid keeps the old values, the maintenance section), the stop routes, the range checks of the health service section, the mission state setting, the loop that publishes the state and the MQTT packet exchange against a local test broker, and the tool catalog lookups.
 
