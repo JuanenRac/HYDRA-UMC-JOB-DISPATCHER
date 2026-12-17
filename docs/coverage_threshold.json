@@ -1,0 +1,4 @@
+{
+  "about": "The floor of the statement coverage of the Go tests, measured by the workflow coverage-floor.yml: a figure a little under what the tests reach. Raise it only with a measured figure.",
+  "statements": 0
+}
