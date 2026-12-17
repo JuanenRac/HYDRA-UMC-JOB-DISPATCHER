@@ -4,6 +4,7 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+- **The shared project tool and validator are refreshed:** `doctor` counts a CHANGELOG note written right under the version heading, and the ecosystem release check reports a clear problem when `repositories` is not a list.
 - **The README is regenerated from its source:** the iOS app is listed as SwiftUI in the related repositories, in the eight languages.
 
 - **The statement coverage of the Go tests has a floor that does not go down:** the new workflow `coverage-floor.yml` runs every test of the module with a coverage profile and fails when the share of statements that ran is under `docs/coverage_threshold.json` (89 at first) (`tools/hold_coverage_floor.py`, generated protocol buffer code not counted).
