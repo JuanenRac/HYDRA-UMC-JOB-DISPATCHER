@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 - **The statement coverage of the Go tests has a floor that does not go down:** the new workflow `coverage-floor.yml` runs every test of the module with a coverage profile and fails when the share of statements that ran is under `docs/coverage_threshold.json` (`tools/hold_coverage_floor.py`, generated protocol buffer code not counted).
 
+- **More tests for the gaps the coverage report showed:** the hold of assignments (kept, restored, refused when it cannot be saved, in memory and in SQLite), the closed and damaged database paths of the store, the configuration reload route (local callers only, a file that is not valid keeps the old values, the maintenance section), the stop routes, the range checks of the health service section, the mission state setting, the loop that publishes the state and the MQTT packet exchange against a local test broker, and the tool catalog lookups.
+
 ## [0.3.3] - Hardening and fixes
 
 - **The shared tool lock no longer names the removed workflow:** `tools/shared_tools.lock.json` drops `dashboard-dispatch.yml`, which is not part of the repository any more.
