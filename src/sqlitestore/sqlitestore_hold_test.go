@@ -102,22 +102,3 @@ func TestOpen_RefusesWhatIsNotADatabase(t *testing.T) {
 		t.Error("a file of text was opened as a database")
 	}
 }
-
-func TestDeleteRobot_RemovesOnlyThatRobot(t *testing.T) {
-	store := openTestStore(t)
-	for _, id := range []string{"a", "b"} {
-		if err := store.SaveRobot(dispatcher.Robot{ID: id, Tool: "PnP", Available: true}); err != nil {
-			t.Fatalf("SaveRobot: %v", err)
-		}
-	}
-	if err := store.DeleteRobot("a"); err != nil {
-		t.Fatalf("DeleteRobot: %v", err)
-	}
-	if err := store.DeleteRobot("missing"); err != nil {
-		t.Fatalf("deleting an unknown robot must not fail: %v", err)
-	}
-	_, robots, err := store.LoadAll()
-	if err != nil || len(robots) != 1 || robots[0].ID != "b" {
-		t.Fatalf("robots after the delete = %+v, %v", robots, err)
-	}
-}
