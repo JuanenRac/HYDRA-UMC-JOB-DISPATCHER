@@ -1,0 +1,47 @@
+# =============================================================================
+# HYDRA-UMC - the floor of the test coverage of this repository
+# Copyright (C) 2026 JuanenRac (Electro Hobby 3D) <electrohobby3d@gmail.com>
+# GPL-3.0-or-later - see LICENSE
+# =============================================================================
+# The Go tests are run with a coverage profile and the run fails when the share of statements that ran falls below the floor in docs/coverage_threshold.json.
+# The floor is a little under what the tests reach; raising it is a change of that file, made with a figure measured by a run of this workflow.
+name: Coverage floor
+
+on:
+  push:
+    paths:
+      - "**/*.go"
+      - "**/testdata/**"
+      - "go.mod"
+      - "go.sum"
+      - "tools/hold_coverage_floor.py"
+      - "docs/coverage_threshold.json"
+      - ".github/workflows/coverage-floor.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  floor:
+    name: Measure the coverage and hold the floor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Run the tests under coverage
+        run: |
+          go test -count=1 -coverprofile=cover.out ./...
+          go tool cover -func=cover.out | grep -v "100.0%" | grep -v healthpb
+
+      - name: Hold the floor
+        run: python3 tools/hold_coverage_floor.py cover.out docs/coverage_threshold.json
