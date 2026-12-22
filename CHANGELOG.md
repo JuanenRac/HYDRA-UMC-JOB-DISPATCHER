@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Three more test files carry the author header:** `reload_test.go`, `hold_contract_test.go` and `hold_and_robot_tokens_test.go` now start with the name and e-mail of the author, as the rest of the code does.
+
 - **Boundary tests for the gaps the coverage report still showed:** the events of the hold (announced only on a real change, nothing for a refused release), the clamping of the estimate settings and the range checks of the estimate interval, the defaults and overrides of the maintenance and events sections, the limits of the events setting, the host matching of the webhook list, the decisions on unknown or already decided proposals, the proposal expiry at exactly the limit and the shape checks of job dependencies.
 
 - The name and e-mail of the author are now in the file headers.
