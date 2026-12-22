@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## [Unreleased]
+## [0.3.4] - Boundary tests and coverage floor
 
 ### Changed
 
