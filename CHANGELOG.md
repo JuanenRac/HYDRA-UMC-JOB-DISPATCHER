@@ -6,6 +6,8 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- **Boundary tests for the gaps the coverage report still showed:** the events of the hold (announced only on a real change, nothing for a refused release), the clamping of the estimate settings and the range checks of the estimate interval, the defaults and overrides of the maintenance and events sections, the limits of the events setting, the host matching of the webhook list, the decisions on unknown or already decided proposals, the proposal expiry at exactly the limit and the shape checks of job dependencies.
+
 - The name and e-mail of the author are now in the file headers.
 
 - **The shared project tool and validator are refreshed:** `doctor` counts a CHANGELOG note written right under the version heading, and the ecosystem release check reports a clear problem when `repositories` is not a list.
