@@ -112,6 +112,16 @@ flowchart LR
 
 **Operation からのジョブ。** `POST /jobs/submit` は SDK 共通の Operation（`operation_id` を持つボディ）も受け付けます。これはセマンティックプランナーが渡す形で、オペレーションの id がジョブの id かつ重複排除キーになるため、同じオペレーションを再送しても同じジョブです。`params` の `priority`・`required_tool`・`location`・`depends_on` がジョブの値になります。状態が `received` のオペレーションだけが受け付けられ、それ以外は `400` です。
 
+## 🖼️ スクリーンショット
+
+テストベンチで架空のサンプルデータを使って撮影したもので、実際の設備は接続されていません。
+
+<p align="center">
+  <img src="images/screenshots/queue.png" alt="ジョブキュー" width="100%">
+</p>
+
+<p align="center"><em>ロボットを登録し、同じキーでジョブを2回投入して、ローカル HTTP API で割り当てて完了させます。</em></p>
+
 ## ✨ 機能
 
 * 📋 **動的キューイング：** インテリジェントなミッションの優先順位付けとスケジューリング。
@@ -263,7 +273,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── docs/                                        API リファレンスと OpenAPI ファイル
 ├── systemd/                                     CM5 用のサービスユニット
 ├── tools/                                       ビルド・テスト実行、バージョン引き上げ、CI 検証、README と図の生成・検査
-├── images/                                      バナーと README の図
+├── images/                                      README のバナーとスクリーンショット
 ├── .github/                                     CI ワークフローと Issue テンプレート
 ├── hydra-umc.project.json                       マニフェスト：バージョン・成熟度・ファミリー
 ├── CHANGELOG.md                                 各バージョンの変更点
