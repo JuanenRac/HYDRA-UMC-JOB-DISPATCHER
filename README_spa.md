@@ -108,6 +108,16 @@ flowchart LR
 
 **Trabajos desde una Operation.** `POST /jobs/submit` también acepta la Operation común del SDK (un cuerpo con `operation_id`), que es lo que entrega el planificador semántico: el id de la operación es el id del trabajo y también su clave de deduplicación, de modo que enviar de nuevo la misma operación es el mismo trabajo, y la `priority`, `required_tool`, `location` y `depends_on` de sus `params` son los del trabajo. Solo se acepta una operación en el estado `received`; cualquier otra es un `400`.
 
+## 🖼️ Capturas de pantalla
+
+Capturadas en un banco de pruebas con datos de ejemplo inventados y sin ninguna instalación real detrás.
+
+<p align="center">
+  <img src="images/screenshots/queue.png" alt="Cola de trabajos" width="100%">
+</p>
+
+<p align="center"><em>Se registra un robot y un trabajo se envía dos veces con la misma clave, se reparte y se completa a través de la API HTTP local.</em></p>
+
 ## ✨ Funciones
 
 * 📋 **Colas Dinámicas:** Priorización e itineración inteligente de misiones.
@@ -259,7 +269,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── docs/                                        la referencia de la API y el fichero OpenAPI
 ├── systemd/                                     unidad de servicio para la CM5
 ├── tools/                                       ejecutor de compilación y pruebas, subida de versión, validador de CI, generadores y comprobaciones de README e imágenes
-├── images/                                      banner y las imágenes del README
+├── images/                                      Banner y capturas del README
 ├── .github/                                     flujo de CI y plantillas de incidencias
 ├── hydra-umc.project.json                       manifiesto: versión, madurez, familia
 ├── CHANGELOG.md                                 qué cambió en cada versión

@@ -108,6 +108,16 @@ flowchart LR
 
 **Jobs from an Operation.** `POST /jobs/submit` also takes the common Operation of the SDK (a body with `operation_id`), which is what the semantic planner hands over: the id of the operation is the id of the job and also its dedup key, so posting the same operation again is the same job, and the `priority`, `required_tool`, `location` and `depends_on` of its `params` are the ones of the job. Only an operation in the state `received` is taken; anything else is a `400`.
 
+## 🖼️ Screenshots
+
+Captured on a test bench with made-up sample data and no real installation behind them.
+
+<p align="center">
+  <img src="images/screenshots/queue.png" alt="Job queue" width="100%">
+</p>
+
+<p align="center"><em>A robot is registered and a job is submitted twice with the same key, dispatched and completed through the local HTTP API.</em></p>
+
 ## ✨ Features
 
 * 📋 **Dynamic Queueing:** Intelligent mission prioritization and scheduling.
@@ -258,7 +268,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── docs/                                        the API reference and the OpenAPI file
 ├── systemd/                                     service unit for the CM5
 ├── tools/                                       build and test runner, version bump, CI validator, README and picture generators and checks
-├── images/                                      banner and the pictures of the README
+├── images/                                      README banner and screenshots
 ├── .github/                                     CI workflow and issue templates
 ├── hydra-umc.project.json                       manifest: version, maturity, family
 ├── CHANGELOG.md                                 what changed in each version

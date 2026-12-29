@@ -111,6 +111,16 @@ flowchart LR
 
 **由 Operation 创建作业。** `POST /jobs/submit` 也接受 SDK 通用的 Operation（带有 `operation_id` 的请求体），这正是语义规划器交付的内容：操作的 id 既是作业的 id，也是它的去重键，因此重复提交同一个操作得到的还是同一个作业；其 `params` 中的 `priority`、`required_tool`、`location` 和 `depends_on` 就是作业的对应值。只接受状态为 `received` 的操作，其他情况返回 `400`。
 
+## 🖼️ 屏幕截图
+
+在测试台上使用虚构的示例数据截取，背后没有真实的安装。
+
+<p align="center">
+  <img src="images/screenshots/queue.png" alt="作业队列" width="100%">
+</p>
+
+<p align="center"><em>注册一台机器人，用同一个键两次提交作业，再通过本地 HTTP API 分派并完成。</em></p>
+
 ## ✨ 功能
 
 * 📋 **动态队列：** 智能任务优先级排序与调度。
@@ -261,7 +271,7 @@ HYDRA-UMC-JOB-DISPATCHER/
 ├── docs/                                        API 参考与 OpenAPI 文件
 ├── systemd/                                     CM5 的服务单元
 ├── tools/                                       构建与测试运行器、版本提升、CI 校验、README 与图片的生成和检查
-├── images/                                      横幅图与 README 的图片
+├── images/                                      README 横幅和截图
 ├── .github/                                     CI 工作流和 Issue 模板
 ├── hydra-umc.project.json                       清单：版本、成熟度、系列
 ├── CHANGELOG.md                                 每个版本的变化

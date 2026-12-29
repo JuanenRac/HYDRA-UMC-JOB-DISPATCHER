@@ -1,0 +1,27 @@
+{
+  "screens": [
+    {
+      "file": "queue.png",
+      "alt": {
+        "en": "Job queue",
+        "es": "Cola de trabajos",
+        "fr": "File de travaux",
+        "it": "Coda dei lavori",
+        "de": "Auftragswarteschlange",
+        "zh": "作业队列",
+        "ja": "ジョブキュー",
+        "pt": "Fila de trabalhos"
+      },
+      "caption": {
+        "en": "A robot is registered and a job is submitted twice with the same key, dispatched and completed through the local HTTP API.",
+        "es": "Se registra un robot y un trabajo se envía dos veces con la misma clave, se reparte y se completa a través de la API HTTP local.",
+        "fr": "Un robot est enregistré et un travail est soumis deux fois avec la même clé, puis attribué et terminé via l'API HTTP locale.",
+        "it": "Si registra un robot e un lavoro viene inviato due volte con la stessa chiave, assegnato e completato tramite l'API HTTP locale.",
+        "de": "Ein Roboter wird angemeldet, ein Auftrag zweimal mit demselben Schlüssel eingereicht, zugeteilt und über die lokale HTTP-API abgeschlossen.",
+        "zh": "注册一台机器人，用同一个键两次提交作业，再通过本地 HTTP API 分派并完成。",
+        "ja": "ロボットを登録し、同じキーでジョブを2回投入して、ローカル HTTP API で割り当てて完了させます。",
+        "pt": "Um robô é registado e um trabalho é submetido duas vezes com a mesma chave, atribuído e concluído através da API HTTP local."
+      }
+    }
+  ]
+}
