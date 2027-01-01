@@ -585,3 +585,10 @@ The section: `enabled`, `server_url`, the credential as a file (exactly one of `
 | 503 | the proposal could not be checked (the server is away, refuses the credential, has the check off or holds no key): it fails closed and nothing is queued |
 
 The server judges the time window of the proposal when it is asked, so a proposal that expires before the job runs has been valid only at submission.
+
+## Operations that need an approval
+
+`POST /jobs/submit` refuses an operation whose `params.requires_approval` is set unless `params.approval_proof`
+(`operation_id`, `plan_fingerprint`, `approved_by`, `expires_at_ms`, `signature`) is genuine, current and for that task.
+The semantic planner signs it in the answer of `POST /release`. Give both programs the same key file (16 bytes or more) in
+`HYDRA_UMC_RELEASE_KEY_FILE`.
