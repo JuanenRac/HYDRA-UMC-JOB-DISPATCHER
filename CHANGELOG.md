@@ -4,6 +4,12 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Security
+
+- An operation whose `params.requires_approval` is set is refused unless it carries `params.approval_proof`, signed by the
+  planner with the key named by `HYDRA_UMC_RELEASE_KEY_FILE`, for that task and plan, and not expired. With no key
+  configured every such operation is refused.
+
 ### Changed
 
 - The README files in the eight languages state the current number of automated tests, 427.

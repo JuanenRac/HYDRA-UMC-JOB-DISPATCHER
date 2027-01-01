@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 )
 
 // operationRequest is the common Operation of the SDK (operation.schema.json) as POST /jobs/submit reads it: the semantic planner hands
@@ -47,6 +48,9 @@ func submitFromBody(body []byte) (submitRequest, error) {
 	}
 	if op.Params == nil {
 		return submitRequest{}, errors.New("operation: params must be an object")
+	}
+	if err := checkApproval(op.OperationID, op.Params, time.Now()); err != nil {
+		return submitRequest{}, err
 	}
 	req := submitRequest{ID: op.OperationID, DedupKey: op.OperationID}
 	if value, ok := op.Params["priority"]; ok {
