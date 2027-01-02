@@ -11,8 +11,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"strings"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/JuanenRac/HYDRA-UMC-JOB-DISPATCHER/src/dispatcher"

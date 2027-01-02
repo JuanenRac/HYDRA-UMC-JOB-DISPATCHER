@@ -4,6 +4,26 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- A change that could not be saved is retried and stays visible in `/health`; a cancellation that was not saved answers an error.
+- Job changes, stop acknowledgements and the hold are written to disk before they are answered (`-durable-jobs`, on).
+- What a robot declared (that it can confirm a stop, that it is not available) survives a restart, and a faulted robot that can confirm a stop is asked to stop before its job is given to another.
+- A job signed for one robot is not given to another after a restart or a requeue.
+- The published state lists the jobs with unknown outcome per robot and when it was made.
+- `/events` streams are no longer cut by the read timeout, and event ids do not restart from one after a restart.
+- Tool confirmations are asked in parallel.
+- A job submitted under the id of an archived one no longer overwrites the archived record.
+- A repeated completion with the same attempt and outcome is accepted.
+- A new robot starts at the lowest load of the others instead of taking every job.
+- The service shuts down in order on a signal and sends the pending events first.
+- Closed maintenance proposals are dropped after seven days.
+
+### Added
+
+- `-max-id-length` (128): longer identifiers and control characters are refused.
+- `replan.cancel_in_flight` (off): a running job can be cancelled on a robot that confirms stops.
+
 ### Security
 
 - An operation whose `params.requires_approval` is set is refused unless it carries `params.approval_proof`, signed by the

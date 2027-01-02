@@ -57,6 +57,9 @@ func (e *Engine) waitReasonLocked(j *Job, now time.Time) string {
 	}
 	withTool, available, unconfirmed := 0, 0, 0
 	for _, r := range e.robots {
+		if j.ExpectedRobot != "" && r.ID != j.ExpectedRobot {
+			continue
+		}
 		if j.RequiredTool != "" && r.Tool != j.RequiredTool {
 			continue
 		}

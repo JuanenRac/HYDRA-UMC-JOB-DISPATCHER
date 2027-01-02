@@ -4,9 +4,9 @@
 # GPL-3.0-or-later - see LICENSE
 # =============================================================================
 # The notify job of the build cannot speak when a run stays queued, hangs, or its runner dies, because it never starts. This watchdog
-# runs every hour (and by hand) and looks at the runs of binaries-build.yml that are still queued or in progress: when one is older than the limit it
+# is started by hand and looks at the runs of binaries-build.yml that are still queued or in progress: when one is older than the limit it
 # opens (or updates) the issue "build-stuck" with a link; when none is stuck it closes the issue. It builds nothing and holds no secret.
-# A scheduled workflow stops by itself after 60 days without activity in the repository: start it by hand once if it did.
+# It has no schedule.
 
 name: Build watchdog
 

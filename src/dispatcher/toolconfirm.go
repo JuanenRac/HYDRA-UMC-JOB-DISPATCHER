@@ -18,6 +18,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -107,11 +108,25 @@ func (e *Engine) ConfirmTools() int {
 	}
 	e.mu.Unlock()
 	answers := map[string]string{}
+	var (
+		wg      sync.WaitGroup
+		answerM sync.Mutex
+		slots   = make(chan struct{}, 32)
+	)
 	for _, id := range ids {
-		if tool, err := fetch(id); err == nil {
-			answers[id] = tool
-		}
+		wg.Add(1)
+		slots <- struct{}{}
+		go func(id string) {
+			defer wg.Done()
+			defer func() { <-slots }()
+			if tool, err := fetch(id); err == nil {
+				answerM.Lock()
+				defer answerM.Unlock()
+				answers[id] = tool
+			}
+		}(id)
 	}
+	wg.Wait()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if !e.toolCheck.cfg.Enabled {

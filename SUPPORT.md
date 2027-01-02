@@ -11,9 +11,9 @@ For industrial licensing, production flow consulting, or specific technical bloc
 Email: `electrohobby3d@gmail.com`
 
 ## 🐛 Bug Reports
-If you found a real error in the dispatcher logic or Redis integration, please open a **GitHub Issue** in this repository. 
+If you found a real error in the dispatcher logic, its HTTP API or its SQLite persistence, please open a **GitHub Issue** in this repository. 
 *Please search existing issues before opening a new one.*
 
 ## ❌ What is NOT support?
-- We do not provide support for non-Node.js dispatching implementations.
+- We do not provide support for dispatching implementations other than this Go service.
 - Please do not use Issues for "How to" questions.

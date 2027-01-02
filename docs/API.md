@@ -60,7 +60,7 @@ A completion, a cancellation, a requeue and the stale-heartbeat sweep change sev
 A fast liveness/durability probe - answers "is this process up, and is
 its own persistence (if configured) currently working".
 
-**Response** - always `200`:
+**Response** - `200`, or `503` while the store is failing:
 
 ```json
 {"status": "ok", "persistenceHealthy": true, "lastPersistError": null}
@@ -118,7 +118,7 @@ The `X-Total-Count` header says how many jobs matched the `status` filter, whate
 
 ### `GET /jobs?archived=1`
 
-The jobs that ended more than `archive.days` (30 by default) ago and left the live queue, oldest finished first, in the shape `GET /jobs` lists. `limit` and `offset` apply and `X-Total-Count` says how many are archived; `status` and `robot` do not (`400`). `404` when the service keeps no database. `GET /jobs` itself lists the live queue only. A job submitted again under the id of an archived one replaces the archived record.
+The jobs that ended more than `archive.days` (30 by default) ago and left the live queue, oldest finished first, in the shape `GET /jobs` lists. `limit` and `offset` apply and `X-Total-Count` says how many are archived; `status` and `robot` do not (`400`). `404` when the service keeps no database; the `404` of `GET /jobs/{id}` for an archived job says where to look. `GET /jobs` itself lists the live queue only. A job submitted again under the id of an archived one keeps the old record, renamed to `id~<archive time in ms>`.
 
 ## `GET /jobs/{id}`
 
@@ -446,6 +446,15 @@ Marking a job `"unknown"` does not touch its robot's `Available` field: a robot 
 | 400 | `{"error": "\"timeoutSeconds\" must be a positive number"}` | Missing, zero, negative, or malformed `timeoutSeconds`. |
 
 ---
+
+## Limits, durability and repeated reports
+
+- Job, robot and tool identifiers are refused when they are longer than `-max-id-length` (128) characters or hold control characters; `0` removes the check.
+- With `-db`, a change of a job, a stop acknowledgement and the hold are on disk before the answer (`-durable-jobs`, on). Off is faster on an SD card, but a power cut can repeat an assignment.
+- A change that cannot be saved is retried by the next operations and by the stale check; until then `GET /health` answers `503`, and a cancellation that was not saved answers `500`.
+- A completion repeated with the same attempt and outcome is accepted again, so a robot that lost the answer can resend it.
+- With `"replan": {"enabled": true, "cancel_in_flight": true}` (off), cancelling a job that runs on a robot able to confirm a stop records a stop request and answers `202`; the job becomes `cancelled` when the stop is acknowledged. The wish to cancel is kept in memory only.
+- A `400` answers a job that depends on an unknown job. There is no `GET /stats` route.
 
 ## `POST /jobs/replan`
 

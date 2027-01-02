@@ -54,6 +54,8 @@ type Job struct {
 	DependsOn     []string // job IDs that must reach StatusDone before this one is eligible
 	Status        JobStatus
 	AssignedRobot string
+	// ExpectedRobot, when set, is the only robot the job may be given to: the one its signed proposal was verified for.
+	ExpectedRobot string `json:"expectedRobot,omitempty"`
 
 	// DedupKey identifies the logical unit of work behind this submission
 	// (e.g. a client-generated request ID), independent of Job.ID. Empty
@@ -101,9 +103,9 @@ type Robot struct {
 	// silently dropping it entirely would lose the real signal outright: a robot
 	// that faults mid-task would come back fully Available the instant
 	// CompleteJob ran, with no memory that anything was ever wrong.
-	// Package-private and never persisted - see CompleteJob/UpsertRobot's
-	// own comments for exactly how it is set and cleared.
-	selfReportedUnavailable bool
+	// Persisted with the robot (a restart must not make a faulted robot available), not part of its JSON - see
+	// CompleteJob/UpsertRobot's own comments for exactly how it is set and cleared.
+	SelfReportedUnavailable bool `json:"-"`
 	// LastHeartbeat is when UpsertRobot last recorded a real heartbeat/registration for this
 	// robot - the engine's own clock (e.now()), never a value a caller passed (UpsertRobot
 	// overwrites it). The zero time means "never checked in". It is persisted with the robot
@@ -200,6 +202,10 @@ type Engine struct {
 	heldBy         map[string]map[string]struct{} // robot -> ids of the jobs that name it as AssignedRobot (a superset, pruned when read: see jobsHeldByLocked)
 	store          Store
 	lastPersistErr error
+	// unsavedJobs and unsavedRobots are the records whose last write failed; they are written again by the next operations
+	// (see retryUnsavedLocked), and the store is reported as degraded until none is left. failed* hold those of the operation in progress.
+	unsavedJobs, unsavedRobots map[string]bool
+	failedJobs, failedRobots   map[string]bool
 	// robotFreshness is how long a robot may stay silent and still be offered new work (see
 	// SetRobotFreshness). Zero disables the check: every Available robot is eligible, as before.
 	robotFreshness time.Duration
@@ -278,17 +284,42 @@ func (e *Engine) commitBatchLocked() error {
 	}
 	sort.Slice(robots, func(i, k int) bool { return robots[i].ID < robots[k].ID })
 	if bs, ok := e.store.(BatchStore); ok {
-		return bs.SaveBatch(jobs, robots)
+		err := bs.SaveBatch(jobs, robots)
+		for _, j := range jobs {
+			if err != nil {
+				noteFailed(&e.failedJobs, j.ID)
+			} else {
+				delete(e.unsavedJobs, j.ID)
+			}
+		}
+		for _, r := range robots {
+			if err != nil {
+				noteFailed(&e.failedRobots, r.ID)
+			} else {
+				delete(e.unsavedRobots, r.ID)
+			}
+		}
+		return err
 	}
 	var first error
 	for _, r := range robots {
-		if err := e.store.SaveRobot(r); err != nil && first == nil {
-			first = err
+		if err := e.store.SaveRobot(r); err != nil {
+			noteFailed(&e.failedRobots, r.ID)
+			if first == nil {
+				first = err
+			}
+		} else {
+			delete(e.unsavedRobots, r.ID)
 		}
 	}
 	for _, j := range jobs {
-		if err := e.store.SaveJob(j); err != nil && first == nil {
-			first = err
+		if err := e.store.SaveJob(j); err != nil {
+			noteFailed(&e.failedJobs, j.ID)
+			if first == nil {
+				first = err
+			}
+		} else {
+			delete(e.unsavedJobs, j.ID)
 		}
 	}
 	return first
@@ -377,7 +408,13 @@ func (e *Engine) persistJobLocked(j *Job) error {
 		e.pending.jobs[j.ID] = j
 		return nil
 	}
-	return e.store.SaveJob(JobRecord{Job: *j, Seq: j.seq})
+	err := e.store.SaveJob(JobRecord{Job: *j, Seq: j.seq})
+	if err != nil {
+		noteFailed(&e.failedJobs, j.ID)
+	} else {
+		delete(e.unsavedJobs, j.ID)
+	}
+	return err
 }
 
 // persistRobotLocked mirrors persistJobLocked for a robot. Caller must
@@ -390,7 +427,50 @@ func (e *Engine) persistRobotLocked(r *Robot) error {
 		e.pending.robots[r.ID] = r
 		return nil
 	}
-	return e.store.SaveRobot(*r)
+	err := e.store.SaveRobot(*r)
+	if err != nil {
+		noteFailed(&e.failedRobots, r.ID)
+	} else {
+		delete(e.unsavedRobots, r.ID)
+	}
+	return err
+}
+
+func noteFailed(set *map[string]bool, id string) {
+	if *set == nil {
+		*set = map[string]bool{}
+	}
+	(*set)[id] = true
+}
+
+// errUnsaved is what LastPersistError reports while a record that failed to be written has not been written since.
+var errUnsaved = errors.New("the store still lacks records that could not be written")
+
+// retryUnsavedLocked writes again, with what memory holds now, the records an earlier operation could not write. A record that no
+// longer exists is forgotten. Returns the first error. Caller must hold e.mu and must not be inside a batch.
+func (e *Engine) retryUnsavedLocked() error {
+	var first error
+	for id := range e.unsavedRobots {
+		r, ok := e.robots[id]
+		if !ok {
+			delete(e.unsavedRobots, id)
+		} else if err := e.store.SaveRobot(*r); err != nil {
+			first = err
+		} else {
+			delete(e.unsavedRobots, id)
+		}
+	}
+	for id := range e.unsavedJobs {
+		j, ok := e.jobs[id]
+		if !ok {
+			delete(e.unsavedJobs, id)
+		} else if err := e.store.SaveJob(JobRecord{Job: *j, Seq: j.seq}); err != nil {
+			first = err
+		} else {
+			delete(e.unsavedJobs, id)
+		}
+	}
+	return first
 }
 
 // recordPersistOutcome commits lastPersistErr as the combined result of
@@ -403,13 +483,24 @@ func (e *Engine) persistRobotLocked(r *Robot) error {
 // operation silently erase an earlier real failure from that identical
 // operation. Caller must hold e.mu.
 func (e *Engine) recordPersistOutcome(errs ...error) {
+	var result error
+	if e.store != nil {
+		result = e.retryUnsavedLocked()
+		for id := range e.failedJobs {
+			noteFailed(&e.unsavedJobs, id)
+		}
+		for id := range e.failedRobots {
+			noteFailed(&e.unsavedRobots, id)
+		}
+		e.failedJobs, e.failedRobots = nil, nil
+	}
 	for _, err := range errs {
 		if err != nil {
-			e.lastPersistErr = err
-			return
+			result = err
+			break
 		}
 	}
-	e.lastPersistErr = nil
+	e.lastPersistErr = result
 }
 
 // LastPersistError reports the most recent Store write failure recorded
@@ -421,6 +512,9 @@ func (e *Engine) recordPersistOutcome(errs ...error) {
 func (e *Engine) LastPersistError() error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if e.lastPersistErr == nil && len(e.unsavedJobs)+len(e.unsavedRobots) > 0 {
+		return errUnsaved
+	}
 	return e.lastPersistErr
 }
 
@@ -435,7 +529,12 @@ var (
 	// The dispatcher cannot stop physical work, so it never pretends to.
 	ErrJobInFlight = errors.New("job may be running on a robot; it can only be ended by that robot's own report")
 	// ErrJobFinished is returned by CancelJob for a job that already ended.
-	ErrJobFinished   = errors.New("job already finished")
+	ErrJobFinished = errors.New("job already finished")
+	// ErrStopRequested is CancelJob's answer for a job in flight when the robot was asked to stop it: the job is
+	// cancelled when the robot confirms.
+	ErrStopRequested = errors.New("the robot was asked to stop the job; it is cancelled when the stop is confirmed")
+	// ErrNotSaved is returned by CancelJob when the cancellation was applied but could not be written: ask again.
+	ErrNotSaved      = errors.New("the change was made but could not be saved; send it again")
 	ErrRobotMismatch = errors.New("robot ID does not match the job's assigned robot")
 	// ErrRobotBusy is returned by RemoveRobot for a robot that still has a job assigned to it.
 	ErrRobotBusy = errors.New("robot still has a job assigned to it")
@@ -594,6 +693,7 @@ func (e *Engine) SubmitJob(j Job) (Job, SubmitResult, error) {
 			existing.RequiredTool = j.RequiredTool
 			e.tools.Check(j.RequiredTool, fmt.Sprintf("RequiredTool of job %q", existing.ID))
 			existing.Location = j.Location
+			existing.ExpectedRobot = j.ExpectedRobot
 			existing.DependsOn = cloneStrings(j.DependsOn)
 			existing.AssignedRobot = ""
 			existing.SubmittedAtMs = e.now().UnixMilli()
@@ -733,17 +833,17 @@ func (e *Engine) upsertRobotLocked(r Robot, availabilityGiven bool) {
 			// must not do this. A fresh Available=false here re-arms it
 			// too (redundant with the mid-task case below, but harmless
 			// and correct: still not available).
-			existing.selfReportedUnavailable = !r.Available
+			existing.SelfReportedUnavailable = !r.Available
 		} else if !r.Available {
 			// this project's own guard above correctly refuses to let this
 			// heartbeat flip Available while the scheduler's reservation
 			// owns it - but the negative signal itself is real and must
 			// not just vanish. Recorded here so CompleteJob can refuse to
 			// silently clear it later.
-			existing.selfReportedUnavailable = true
+			existing.SelfReportedUnavailable = true
 			if e.replan.Enabled && e.replan.OnFault {
 				// the robot faulted in the middle of its job: the job goes back to the queue
-				e.requeueAllLocked(e.jobsOfRobotLocked(r.ID, false))
+				e.requeueOrStopLocked(existing, e.jobsOfRobotLocked(r.ID, false))
 			}
 		}
 		e.recordPersistOutcome(e.persistRobotLocked(existing))
@@ -751,6 +851,13 @@ func (e *Engine) upsertRobotLocked(r Robot, availabilityGiven bool) {
 	}
 	stored := r
 	stored.LastHeartbeat = e.now() // a first-ever registration counts as this robot's first heartbeat
+	// a newcomer starts level with the least loaded robot, so it does not take every tie until it has caught up
+	first := true
+	for _, other := range e.robots {
+		if first || other.Load < stored.Load {
+			stored.Load, first = other.Load, false
+		}
+	}
 	e.robots[r.ID] = &stored
 	// Soft, not hard, unlike a job's own first-ever insert: a robot that
 	// fails to persist here re-registers on its very next heartbeat/
@@ -1004,6 +1111,9 @@ func (e *Engine) robotEligibleLocked(r *Robot, j *Job, now time.Time) bool {
 	if !r.Available {
 		return false
 	}
+	if j.ExpectedRobot != "" && r.ID != j.ExpectedRobot {
+		return false
+	}
 	if j.RequiredTool != "" && r.Tool != j.RequiredTool {
 		return false
 	}
@@ -1097,6 +1207,14 @@ func (e *Engine) CompleteJobAttempt(jobID string, success bool, robotID string, 
 	// running it - silence being wrong (the robot was fine all along)
 	// must not permanently lock that job out of ever completing honestly.
 	if j.Status != StatusAssigned && j.Status != StatusUnknown {
+		// the report sent again because its answer was lost: same robot, same attempt, same outcome
+		ended := StatusFailed
+		if success {
+			ended = StatusDone
+		}
+		if j.Status == ended && attempt != 0 && attempt == j.Attempt && robotID == j.AssignedRobot {
+			return nil
+		}
 		return fmt.Errorf("%w: job %q is %q", ErrJobNotAssigned, jobID, j.Status)
 	}
 	if robotID != j.AssignedRobot {
@@ -1132,7 +1250,7 @@ func (e *Engine) CompleteJobAttempt(jobID string, success bool, robotID string, 
 	// reservation on the robot - it must never be read as "the robot
 	// itself is healthy again". A heartbeat reporting Available=false
 	// while this job was active (dropped by UpsertRobot's guard,
-	// but recorded via selfReportedUnavailable) means the robot itself
+	// but recorded via SelfReportedUnavailable) means the robot itself
 	// already said it isn't ready; unconditionally flipping Available
 	// back to true here would silently discard that real signal the
 	// instant the job ended, regardless of success or failure. Only a
@@ -1147,7 +1265,7 @@ func (e *Engine) CompleteJobAttempt(jobID string, success bool, robotID string, 
 	// if A's own late completion report then arrives, the robot may
 	// genuinely be busy with B right now, and this must never mark it
 	// Available out from under that real, current assignment.
-	if !e.robotHasActiveAssignmentLocked(robot.ID) && !robot.selfReportedUnavailable {
+	if !e.robotHasActiveAssignmentLocked(robot.ID) && !robot.SelfReportedUnavailable {
 		robot.Available = true
 	}
 	// Soft persist, matching Engine's own doc comment: the physical work
@@ -1181,8 +1299,17 @@ func (e *Engine) CancelJob(jobID string) error {
 	}
 	switch j.Status {
 	case StatusCancelled:
+		if e.unsavedJobs[jobID] {
+			e.recordPersistOutcome()
+			if e.unsavedJobs[jobID] {
+				return fmt.Errorf("%w: job %q", ErrNotSaved, jobID)
+			}
+		}
 		return nil
 	case StatusAssigned, StatusUnknown:
+		if e.requestCancelStopLocked(j) {
+			return fmt.Errorf("%w: job %q", ErrStopRequested, jobID)
+		}
 		return fmt.Errorf("%w: job %q is %q", ErrJobInFlight, jobID, j.Status)
 	case StatusDone, StatusFailed:
 		return fmt.Errorf("%w: job %q is %q", ErrJobFinished, jobID, j.Status)
@@ -1194,6 +1321,9 @@ func (e *Engine) CancelJob(jobID string) error {
 	jobErr := e.persistJobLocked(j)
 	refreshErr := e.refreshBlocked()
 	e.recordPersistOutcome(jobErr, refreshErr, e.commitBatchLocked())
+	if e.unsavedJobs[jobID] {
+		return fmt.Errorf("%w: job %q", ErrNotSaved, jobID)
+	}
 	return nil
 }
 
@@ -1272,6 +1402,9 @@ func (e *Engine) DetectStaleAssignmentsStop(timeout time.Duration) StaleResult {
 	defer e.mu.Unlock()
 
 	now := e.now()
+	if len(e.unsavedJobs)+len(e.unsavedRobots) > 0 {
+		e.recordPersistOutcome()
+	}
 	var stale []*Job
 	for _, j := range e.jobs {
 		if j.Status != StatusAssigned {
@@ -1284,16 +1417,28 @@ func (e *Engine) DetectStaleAssignmentsStop(timeout time.Duration) StaleResult {
 		// a heartbeat from the future (the clock stepped backwards since) says nothing about
 		// the robot being alive now, so it is treated as silence
 		if robot.LastHeartbeat.IsZero() || (now.Sub(robot.LastHeartbeat) < timeout && !heartbeatFromFuture(now, robot.LastHeartbeat)) {
-			delete(e.stopReq, j.ID) // the robot is back: a stop request that was never confirmed is withdrawn
-			continue
+			// a robot that is back but still faulted keeps its open request: it has not confirmed the stop
+			req := e.stopReq[j.ID]
+			faultAsked := robot.SelfReportedUnavailable && e.replan.Enabled && e.replan.OnFault && req != nil
+			if !faultAsked {
+				if req != nil && req.cancel {
+					continue // a cancellation stays asked for until the robot confirms it or reports the job
+				}
+				delete(e.stopReq, j.ID) // the robot is back: a stop request that was never confirmed is withdrawn
+				continue
+			}
 		}
 		stale = append(stale, j)
 	}
 	sort.Slice(stale, func(i, k int) bool { return stale[i].seq < stale[k].seq })
 	var res StaleResult
-	if e.replan.Enabled && e.replan.OnStale {
+	if e.replan.Enabled && (e.replan.OnStale || e.replan.OnFault) {
 		var back []*Job
 		for _, j := range stale {
+			if !e.replan.OnStale && e.stopReq[j.ID] == nil {
+				res.Unknown = append(res.Unknown, j.ID) // silence alone does not requeue with on_stale off
+				continue
+			}
 			switch e.stopDecisionLocked(j, now) {
 			case stopRequeue:
 				back = append(back, j)

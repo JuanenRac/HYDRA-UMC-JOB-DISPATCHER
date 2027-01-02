@@ -51,6 +51,8 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	// the write timeout of the server must not cut a stream that is meant to stay open
 	_ = rc.SetWriteDeadline(time.Time{})
+	// nor the read timeout: when it expires the server cancels the context of the request
+	_ = rc.SetReadDeadline(time.Time{})
 	replay, ch, cancel := s.events.Subscribe(since)
 	defer cancel()
 	h := w.Header()

@@ -182,6 +182,16 @@ func (h *EventHub) Config() EventsConfig { return h.cfg }
 // SSEEnabled reports whether the stream route may answer.
 func (h *EventHub) SSEEnabled() bool { return h != nil && h.cfg.Enabled && h.cfg.SSE }
 
+// StartAt makes the ids of the events begin after first. Given the start time of the service, an id of an earlier run is always
+// lower than any of this one, so a client that reconnects with it gets what the hub holds instead of nothing.
+func (h *EventHub) StartAt(first int64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if first > h.next {
+		h.next = first
+	}
+}
+
 // Close stops the delivery goroutines.
 func (h *EventHub) Close() { h.once.Do(func() { close(h.done) }) }
 

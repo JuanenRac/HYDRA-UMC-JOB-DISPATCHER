@@ -197,7 +197,7 @@ paths:
                 properties:
                   unknownJobIds: { type: array, items: { type: string } }
                   requeuedJobIds: { type: array, items: { type: string }, description: Only with replanning on for silent robots - the jobs that went back to the queue. }
-                stopRequestedJobIds: { type: array, items: { type: string }, description: Only with replanning on and not empty - the jobs of silent robots that can confirm a stop and were asked to stop first. }
+                  stopRequestedJobIds: { type: array, items: { type: string }, description: Only with replanning on and not empty - the jobs of silent robots that can confirm a stop and were asked to stop first. }
         "400": { $ref: "#/components/responses/Error" }
   /jobs/stop-requests:
     get:
@@ -217,6 +217,18 @@ paths:
                     requestedAtMs: { type: integer, format: int64 }
                     expired: { type: boolean, description: True once the acknowledgement did not arrive in time. }
                     attempt: { type: integer, description: The attempt of the job the request is for; the acknowledgement may name it. }
+  /jobs/stop-acks:
+    get:
+      summary: The kept stop acknowledgements (only when replan.persist_stop_acks is on; otherwise 404)
+      responses:
+        "200": { description: The acknowledgements. }
+        "404": { $ref: "#/components/responses/Error" }
+  /metrics:
+    get:
+      summary: Metrics of the service in text form (404 when metrics are off)
+      responses:
+        "200": { description: Metrics., content: { text/plain: { schema: { type: string } } } }
+        "404": { $ref: "#/components/responses/Error" }
   /jobs/stop-ack:
     post:
       summary: The robot confirms it stopped the job; the job goes back to the queue (only when the configuration file turns replanning on; otherwise 404)

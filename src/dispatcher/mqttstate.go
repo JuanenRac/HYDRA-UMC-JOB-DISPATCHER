@@ -164,14 +164,22 @@ func NewStatePublisher(engine *Engine, cfg MissionStateConfig, logf func(format 
 // Tick looks at the state once and publishes it when it changed since `last` or when `lastAt` is older than the refresh. It returns the
 // payload and the time of the last publication, which the caller passes back in.
 func (p *StatePublisher) Tick(last []byte, lastAt time.Time, now time.Time) ([]byte, time.Time) {
-	payload, err := json.Marshal(p.engine.State())
+	state := p.engine.State()
+	stamp := state.GeneratedAtMs
+	state.GeneratedAtMs = 0 // the time alone is not a change
+	payload, err := json.Marshal(state)
 	if err != nil {
 		return last, lastAt
 	}
 	if string(payload) == string(last) && now.Sub(lastAt) < p.cfg.Refresh {
 		return last, lastAt
 	}
-	if err := p.publish(p.cfg, payload); err != nil {
+	state.GeneratedAtMs = stamp
+	message, err := json.Marshal(state)
+	if err != nil {
+		return last, lastAt
+	}
+	if err := p.publish(p.cfg, message); err != nil {
 		p.logf("[job-dispatcher] mission state not published: %v", err)
 		return last, lastAt
 	}

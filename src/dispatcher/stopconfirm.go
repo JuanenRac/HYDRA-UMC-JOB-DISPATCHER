@@ -44,6 +44,8 @@ type StopRequest struct {
 	// Attempt is the attempt of the job this request is for; the acknowledgement may name it so that a late
 	// or repeated acknowledgement of an earlier assignment is not taken for the stop of this one.
 	Attempt int `json:"attempt"`
+	// Cancel is true when the stop was asked for to cancel the job.
+	Cancel bool `json:"cancel,omitempty"`
 }
 
 type stopRequest struct {
@@ -52,6 +54,8 @@ type stopRequest struct {
 	at        time.Time
 	timeoutAt time.Time
 	expired   bool
+	// cancel marks a request made to cancel the job: the confirmed stop ends it instead of sending it back to the queue.
+	cancel bool
 }
 
 // StaleResult is the answer of DetectStaleAssignmentsStop.
@@ -102,10 +106,23 @@ func (e *Engine) stopDecisionLocked(j *Job, now time.Time) stopDecision {
 		return stopWaiting
 	}
 	req.expired = true
-	if e.replan.AllowUnconfirmed {
+	if e.replan.AllowUnconfirmed && !req.cancel {
 		return stopRequeue
 	}
 	return stopUnknown
+}
+
+// requeueOrStopLocked handles the jobs of a robot that reports itself faulted. A robot that can confirm a stop is asked to first (the
+// sweep then treats the request as for a silent robot); any other has its jobs sent back to the queue at once. Caller must hold e.mu.
+func (e *Engine) requeueOrStopLocked(robot *Robot, jobs []*Job) {
+	if !robot.StopCapable {
+		e.requeueAllLocked(jobs)
+		return
+	}
+	now := e.now()
+	for _, j := range jobs {
+		e.stopDecisionLocked(j, now)
+	}
 }
 
 // StopRequests lists the open stop requests (including those that expired without acknowledgement
@@ -119,7 +136,7 @@ func (e *Engine) StopRequests() []StopRequest {
 		if !ok || (j.Status != StatusAssigned && j.Status != StatusUnknown) || j.AssignedRobot != r.robotID {
 			continue
 		}
-		out = append(out, StopRequest{JobID: id, RobotID: r.robotID, RequestedAtMs: r.at.UnixMilli(), Expired: r.expired, Attempt: r.attempt})
+		out = append(out, StopRequest{JobID: id, RobotID: r.robotID, RequestedAtMs: r.at.UnixMilli(), Expired: r.expired, Attempt: r.attempt, Cancel: r.cancel})
 	}
 	sort.Slice(out, func(i, k int) bool { return out[i].JobID < out[k].JobID })
 	return out
@@ -168,8 +185,50 @@ func (e *Engine) AckStopAttempt(robotID, jobID string, attempt int) error {
 		}
 		e.noteStopAckLocked(rec)
 	}
+	if req.cancel {
+		e.cancelStoppedLocked(j)
+		return nil
+	}
 	e.requeueAllLocked([]*Job{j})
 	return nil
+}
+
+// cancelStoppedLocked ends a job whose robot confirmed the stop asked for a cancellation. The robot is held unavailable until its
+// own next heartbeat, as for any other confirmed stop. Caller must hold e.mu.
+func (e *Engine) cancelStoppedLocked(j *Job) {
+	e.beginBatchLocked()
+	var robotErr error
+	if robot, ok := e.robots[j.AssignedRobot]; ok {
+		robot.Available = false
+		robot.SelfReportedUnavailable = true
+		robotErr = e.persistRobotLocked(robot)
+	}
+	delete(e.stopReq, j.ID)
+	j.Status = StatusCancelled
+	j.AssignedRobot = ""
+	j.CompletedAtMs = e.now().UnixMilli()
+	jobErr := e.persistJobLocked(j)
+	refreshErr := e.refreshBlocked()
+	e.recordPersistOutcome(robotErr, jobErr, refreshErr, e.commitBatchLocked())
+}
+
+// requestCancelStopLocked opens the stop request of a cancellation, when that is switched on and the robot can confirm a stop.
+// Caller must hold e.mu.
+func (e *Engine) requestCancelStopLocked(j *Job) bool {
+	robot := e.robots[j.AssignedRobot]
+	if !e.replan.Enabled || !e.replan.CancelInFlight || robot == nil || !robot.StopCapable {
+		return false
+	}
+	now := e.now()
+	if req := e.stopReq[j.ID]; req != nil && req.robotID == j.AssignedRobot && req.attempt == j.Attempt {
+		req.cancel = true
+		return true
+	}
+	if e.stopReq == nil {
+		e.stopReq = map[string]*stopRequest{}
+	}
+	e.stopReq[j.ID] = &stopRequest{robotID: j.AssignedRobot, attempt: j.Attempt, at: now, timeoutAt: now.Add(e.stopAckTimeoutLocked()), cancel: true}
+	return true
 }
 
 // StopAckRecord is one acknowledgement kept as proof that a robot stopped a job (attempt = the attempt that was stopped).

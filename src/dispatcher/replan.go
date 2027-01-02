@@ -33,6 +33,9 @@ type ReplanConfig struct {
 	// PersistStopAcks keeps every stop acknowledgement (in the database when there is one) and lists it in
 	// StopAcks, so a standby that takes over while this dispatcher is down can read the proof. Off by default.
 	PersistStopAcks bool
+	// CancelInFlight lets a job that runs on a robot be cancelled: the robot is asked to stop and the job becomes
+	// "cancelled" when it confirms; until then it stays with the robot. Off by default.
+	CancelInFlight bool
 }
 
 // ErrReplanOff is returned by ReplanRobot while replanning is switched off.
@@ -60,7 +63,7 @@ func (e *Engine) ReplanEnabled() bool {
 func (e *Engine) requeueJobLocked(j *Job) (robotErr, jobErr error) {
 	if robot, ok := e.robots[j.AssignedRobot]; ok {
 		robot.Available = false
-		robot.selfReportedUnavailable = true
+		robot.SelfReportedUnavailable = true
 		robotErr = e.persistRobotLocked(robot)
 	}
 	delete(e.stopReq, j.ID)
@@ -119,6 +122,6 @@ func (e *Engine) ReplanRobot(robotID string) ([]string, error) {
 		return nil, fmt.Errorf("%w: %q", ErrUnknownRobot, robotID)
 	}
 	robot.Available = false
-	robot.selfReportedUnavailable = true
+	robot.SelfReportedUnavailable = true
 	return e.requeueAllLocked(e.jobsOfRobotLocked(robotID, true), robot), nil
 }

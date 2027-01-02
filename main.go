@@ -19,12 +19,15 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"log"
 	"net"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/JuanenRac/HYDRA-UMC-JOB-DISPATCHER/src/api"
@@ -85,6 +88,41 @@ func productionEventsProblem(on bool, file, url string) string {
 	return ""
 }
 
+// sinkStops flush the queued production events when the service stops.
+var sinkStops []func()
+
+// shutdownTimeout is how long the requests in progress and the queued events have when the service is told to stop.
+const shutdownTimeout = 10 * time.Second
+
+// serveUntil serves until ctx ends, then lets the requests in progress finish and flushes the queued events.
+func serveUntil(ctx context.Context, server *http.Server, listen func() error) error {
+	failed := make(chan error, 1)
+	go func() { failed <- listen() }()
+	select {
+	case err := <-failed:
+		return err
+	case <-ctx.Done():
+	}
+	limit, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := server.Shutdown(limit); err != nil {
+		_ = server.Close() // an open event stream does not end by itself
+	}
+	flushed := make(chan struct{})
+	go func() {
+		defer close(flushed)
+		for _, stop := range sinkStops {
+			stop()
+		}
+	}()
+	select {
+	case <-flushed:
+	case <-time.After(shutdownTimeout):
+		log.Print("[job-dispatcher] stopping: some production events could not be delivered in time")
+	}
+	return nil
+}
+
 // buildProductionSink joins the sinks that were asked for; the HTTP one runs on its own goroutine so a slow receiver never holds up a completion.
 func buildProductionSink(file, url, token string, identityKey []byte) dispatcher.ProductionEventSink {
 	var sinks []dispatcher.ProductionEventSink
@@ -96,7 +134,8 @@ func buildProductionSink(file, url, token string, identityKey []byte) dispatcher
 		if identityKey != nil {
 			post = dispatcher.SignedHTTPSink(url, identityKey, 5*time.Second) // a token of the SERVER format, signed for every request
 		}
-		async, _ := dispatcher.AsyncSink(post, 256)
+		async, stop := dispatcher.AsyncSink(post, 256)
+		sinkStops = append(sinkStops, stop)
 		sinks = append(sinks, async)
 	}
 	return func(event dispatcher.ProductionEvent) error {
@@ -127,6 +166,8 @@ func main() {
 	dbPath := flag.String("db", "", "path to a real SQLite database file for fault-tolerant mission-queue persistence (unset: purely in-memory, cleared on restart)")
 	toolsFile := flag.String("tools-file", os.Getenv("JOB_DISPATCHER_TOOLS_FILE"), "JSON file listing the known tool names (the TOOL_* profiles of the tool heads); a job or robot naming another tool only gets a warning in the log (default: the JOB_DISPATCHER_TOOLS_FILE environment variable)")
 	toolsList := flag.String("tools", os.Getenv("JOB_DISPATCHER_TOOLS"), "comma-separated known tool names, added to those of -tools-file (default: the JOB_DISPATCHER_TOOLS environment variable)")
+	maxIDLength := flag.Int("max-id-length", api.DefaultMaxIDLength, "longest job, robot or tool identifier accepted, without control characters (0 removes the check)")
+	durableJobs := flag.Bool("durable-jobs", true, "with -db, wait until a change of a job is on disk; off is faster on an SD card but a power cut can repeat an assignment")
 	maxBody := flag.Int64("max-body-bytes", api.MaxBodyBytes, "largest request body, in bytes, that any route reads (a larger one is refused with 413)")
 	readHeaderTimeout := flag.Duration("read-header-timeout", defaultServerLimits.ReadHeaderTimeout, "how long a client may take to send the request headers")
 	readTimeout := flag.Duration("read-timeout", defaultServerLimits.ReadTimeout, "how long a client may take to send a whole request")
@@ -190,6 +231,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("[job-dispatcher] opening SQLite database %q: %v", *dbPath, err)
 		}
+		store.SetDurableJobs(*durableJobs)
 		engine, err = dispatcher.NewEngineWithStore(store)
 		if err != nil {
 			log.Fatalf("[job-dispatcher] loading persisted mission queue from %q: %v", *dbPath, err)
@@ -243,6 +285,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("[job-dispatcher] refusing to start: %v", err)
 		}
+		hub.StartAt(time.Now().UnixMilli())
 		engine.SetEvents(hub)
 		eventsHub = hub
 		fmt.Printf("[job-dispatcher] job events are on: stream %v, %d signed webhook(s) (a change of this section needs a restart)\n", events.SSE, len(events.Webhooks))
@@ -282,6 +325,7 @@ func main() {
 	server.SetEvents(eventsHub)
 	server.SetMaintenance(board)
 	server.SetMaxBodyBytes(*maxBody)
+	server.SetMaxIDLength(*maxIDLength)
 	server.SetVersion(Version)
 	if fileConfig.Metrics != nil && fileConfig.Metrics.Enabled {
 		server.SetMetricsEnabled(true)
@@ -372,5 +416,9 @@ func main() {
 	// http.ListenAndServe has no timeouts: a client that opens a connection and never finishes a
 	// request would hold it (and a goroutine) for ever.
 	httpServer := newHTTPServer(*addr, guardHost(server, *addr, *token != "" || *serverIdentityKeyFile != ""), limits)
-	log.Fatal(httpServer.ListenAndServe())
+	ctx, stopSignals := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
+	if err := serveUntil(ctx, httpServer, httpServer.ListenAndServe); err != nil {
+		log.Fatal(err)
+	}
 }
