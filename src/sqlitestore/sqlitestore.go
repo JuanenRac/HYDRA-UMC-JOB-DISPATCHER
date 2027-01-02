@@ -194,7 +194,10 @@ type execer interface {
 
 // SaveJob implements dispatcher.Store.
 func (s *Store) SaveJob(record dispatcher.JobRecord) error {
-	return s.durably(func() error { return saveJob(s.db, record) })
+	if err := s.durably(func() error { return saveJob(s.db, record) }); err != nil {
+		return fmt.Errorf("storing job %q: %w", record.ID, err)
+	}
+	return nil
 }
 
 // SaveRobot implements dispatcher.Store.
