@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.3.5] - Durable job state
+
 ### Fixed
 
 - A change that could not be saved is retried and stays visible in `/health`; a cancellation that was not saved answers an error.
