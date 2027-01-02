@@ -7,6 +7,8 @@
 package main
 
 import (
+	"context"
+	"net/http"
 	"testing"
 
 	"github.com/JuanenRac/HYDRA-UMC-JOB-DISPATCHER/src/dispatcher"
@@ -86,5 +88,21 @@ func TestConfigProblem(t *testing.T) {
 	}
 	if p := configProblem(dispatcher.FileConfig{}, false); p != "" {
 		t.Errorf("an empty configuration must start, got %q", p)
+	}
+}
+
+func TestAStopFlushesTheQueuedEvents(t *testing.T) {
+	before := sinkStops
+	defer func() { sinkStops = before }()
+	flushed := false
+	sinkStops = []func(){func() { flushed = true }}
+	server := &http.Server{Addr: "127.0.0.1:0"}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := serveUntil(ctx, server, server.ListenAndServe); err != nil {
+		t.Fatal(err)
+	}
+	if !flushed {
+		t.Fatal("the queued events were not flushed")
 	}
 }
