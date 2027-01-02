@@ -224,6 +224,9 @@ type ReplanSection struct {
 	AllowUnconfirmed bool `json:"allow_unconfirmed,omitempty"`
 	// PersistStopAcks: keep the stop acknowledgements and list them at GET /jobs/stop-acks for a standby (default false).
 	PersistStopAcks bool `json:"persist_stop_acks,omitempty"`
+	// CancelInFlight: POST /jobs/cancel of a job that runs on a robot that can confirm a stop asks it to stop and
+	// cancels the job once it has (default false: such a cancellation is refused).
+	CancelInFlight bool `json:"cancel_in_flight,omitempty"`
 }
 
 // IntervalSection is the "eta_interval" section; it needs the estimates (-eta) to do anything.
@@ -330,7 +333,7 @@ func (c FileConfig) ReplanSetting() ReplanConfig {
 		return ReplanConfig{}
 	}
 	on := func(p *bool) bool { return p == nil || *p }
-	cfg := ReplanConfig{Enabled: true, OnStale: on(c.Replan.OnStale), OnFault: on(c.Replan.OnFault), AllowUnconfirmed: c.Replan.AllowUnconfirmed, PersistStopAcks: c.Replan.PersistStopAcks}
+	cfg := ReplanConfig{Enabled: true, OnStale: on(c.Replan.OnStale), OnFault: on(c.Replan.OnFault), AllowUnconfirmed: c.Replan.AllowUnconfirmed, PersistStopAcks: c.Replan.PersistStopAcks, CancelInFlight: c.Replan.CancelInFlight}
 	if c.Replan.StopAckTimeoutSeconds != nil {
 		cfg.StopAckTimeout = time.Duration(*c.Replan.StopAckTimeoutSeconds * float64(time.Second))
 	}

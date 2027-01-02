@@ -108,6 +108,7 @@ func TestBody_TheLimitCanBeChangedAndANonsenseValueKeepsTheDefault(t *testing.T)
 	s := New(dispatcher.NewEngine())
 	s.SetMaxBodyBytes(0)
 	s.SetMaxBodyBytes(-5)
+	s.SetMaxIDLength(0) // the long value below is there for its size
 	body, _ := json.Marshal(map[string]string{"id": "job-1", "requiredTool": strings.Repeat("x", 1024)})
 	if rec := withToken(t, s, http.MethodPost, "/jobs", "", body); rec.Code != http.StatusCreated {
 		t.Fatalf("a 1 KiB body with the default limit = %d, want 201", rec.Code)

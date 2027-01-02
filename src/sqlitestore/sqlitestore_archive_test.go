@@ -46,7 +46,7 @@ func TestArchive_ArchivedJobsAreNotLoadedBackAndAreReadApartOldestFirst(t *testi
 	}
 }
 
-func TestArchive_SavingAnArchivedIDAgainPutsItBackInTheQueue(t *testing.T) {
+func TestArchive_SavingAnArchivedIDAgainKeepsTheArchivedRecord(t *testing.T) {
 	store := openTestStore(t)
 	if err := store.SaveJob(finished("x", 1, 100)); err != nil {
 		t.Fatal(err)
@@ -59,8 +59,8 @@ func TestArchive_SavingAnArchivedIDAgainPutsItBackInTheQueue(t *testing.T) {
 	}
 	jobs, _, _ := store.LoadAll()
 	_, total, _ := store.LoadArchived(0, 0)
-	if len(jobs) != 1 || total != 0 {
-		t.Fatalf("a job saved again must live in the queue: %d live, %d archived", len(jobs), total)
+	if len(jobs) != 1 || total != 1 {
+		t.Fatalf("a job saved again lives in the queue and the old record stays: %d live, %d archived", len(jobs), total)
 	}
 }
 

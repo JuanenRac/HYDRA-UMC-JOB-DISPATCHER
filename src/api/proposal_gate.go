@@ -18,6 +18,12 @@ import (
 // fields "proposal" and "expectedRobotId" are ignored.
 func (s *Server) SetProposalVerifier(v *dispatcher.ProposalVerifier) { s.proposals = v }
 
+// hasProposal tells a submission that carries a signed proposal from one that does not.
+func hasProposal(proposal json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(proposal)
+	return len(trimmed) > 0 && string(trimmed) != "null"
+}
+
 // checkProposal answers false (after writing the refusal) when the job must not go on: a proposal that the server does not find valid is 422, one that
 // could not be checked is 503 (it fails closed), a proposal without the robot it is for is 400, and a job without a proposal is 422 only when the
 // section says "require". A job that carries no proposal is untouched otherwise.

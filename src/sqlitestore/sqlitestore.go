@@ -28,6 +28,30 @@ import (
 // Store is a dispatcher.Store backed by one real SQLite database.
 type Store struct {
 	db *sql.DB
+	// fastJobs, when set, lets the commits that carry jobs skip the fsync as the heartbeats do (see SetDurableJobs).
+	fastJobs bool
+	// durable counts the commits that were forced to disk.
+	durable int
+}
+
+// SetDurableJobs chooses whether a commit that carries a job, a stop acknowledgement or the hold waits until it is on disk
+// (the default). Off, a power cut can lose the last assignments, and a job already handed to a robot can be given out again.
+func (s *Store) SetDurableJobs(durable bool) { s.fastJobs = !durable }
+
+// durably runs write with synchronous=FULL and goes back to NORMAL, so only what must survive a power cut pays for the fsync.
+func (s *Store) durably(write func() error) error {
+	if s.fastJobs {
+		return write()
+	}
+	if _, err := s.db.Exec("PRAGMA synchronous = FULL"); err != nil {
+		return fmt.Errorf("asking for a durable commit: %w", err)
+	}
+	s.durable++
+	err := write()
+	if _, restore := s.db.Exec("PRAGMA synchronous = NORMAL"); restore != nil && err == nil {
+		return fmt.Errorf("after a durable commit: %w", restore)
+	}
+	return err
 }
 
 // Open creates (if needed) and migrates a real SQLite database at path,
@@ -89,7 +113,8 @@ CREATE TABLE IF NOT EXISTS jobs (
 	assigned_at_ms  INTEGER NOT NULL DEFAULT 0,
 	completed_at_ms INTEGER NOT NULL DEFAULT 0,
 	attempt         INTEGER NOT NULL DEFAULT 0,
-	archived_at_ms  INTEGER NOT NULL DEFAULT 0 -- 0 = in the live queue; otherwise when the job was archived (see ArchiveJobs)
+	archived_at_ms  INTEGER NOT NULL DEFAULT 0, -- 0 = in the live queue; otherwise when the job was archived (see ArchiveJobs)
+	expected_robot  TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS robots (
 	id        TEXT PRIMARY KEY,
@@ -97,7 +122,9 @@ CREATE TABLE IF NOT EXISTS robots (
 	tool      TEXT NOT NULL,
 	available INTEGER NOT NULL,
 	load      INTEGER NOT NULL,
-	last_heartbeat_ns INTEGER NOT NULL DEFAULT 0
+	last_heartbeat_ns INTEGER NOT NULL DEFAULT 0,
+	stop_capable     INTEGER NOT NULL DEFAULT 0,
+	self_unavailable INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS stop_acks (
 	job_id   TEXT NOT NULL,
@@ -122,6 +149,9 @@ var migrations = []struct{ table, column, ddl string }{
 	{"jobs", "completed_at_ms", "ALTER TABLE jobs ADD COLUMN completed_at_ms INTEGER NOT NULL DEFAULT 0"},
 	{"jobs", "attempt", "ALTER TABLE jobs ADD COLUMN attempt INTEGER NOT NULL DEFAULT 0"},
 	{"jobs", "archived_at_ms", "ALTER TABLE jobs ADD COLUMN archived_at_ms INTEGER NOT NULL DEFAULT 0"},
+	{"jobs", "expected_robot", "ALTER TABLE jobs ADD COLUMN expected_robot TEXT NOT NULL DEFAULT ''"},
+	{"robots", "stop_capable", "ALTER TABLE robots ADD COLUMN stop_capable INTEGER NOT NULL DEFAULT 0"},
+	{"robots", "self_unavailable", "ALTER TABLE robots ADD COLUMN self_unavailable INTEGER NOT NULL DEFAULT 0"},
 }
 
 func migrate(db *sql.DB) error {
@@ -164,7 +194,10 @@ type execer interface {
 
 // SaveJob implements dispatcher.Store.
 func (s *Store) SaveJob(record dispatcher.JobRecord) error {
-	return saveJob(s.db, record)
+	if err := s.durably(func() error { return saveJob(s.db, record) }); err != nil {
+		return fmt.Errorf("storing job %q: %w", record.ID, err)
+	}
+	return nil
 }
 
 // SaveRobot implements dispatcher.Store.
@@ -175,6 +208,13 @@ func (s *Store) SaveRobot(r dispatcher.Robot) error {
 // SaveBatch implements dispatcher.BatchStore: every robot and job is written in ONE transaction,
 // so a crash or an error leaves either all of them or none.
 func (s *Store) SaveBatch(jobs []dispatcher.JobRecord, robots []dispatcher.Robot) error {
+	if len(jobs) > 0 {
+		return s.durably(func() error { return s.saveBatch(jobs, robots) })
+	}
+	return s.saveBatch(jobs, robots)
+}
+
+func (s *Store) saveBatch(jobs []dispatcher.JobRecord, robots []dispatcher.Robot) error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return fmt.Errorf("starting a transaction: %w", err)
@@ -210,10 +250,14 @@ func saveJob(db execer, record dispatcher.JobRecord) error {
 	if err != nil {
 		return fmt.Errorf("encoding DependsOn for job %q: %w", record.ID, err)
 	}
+	// an archived job keeps its row: a new job that reuses its id must not overwrite the history
+	if _, err := db.Exec(`UPDATE jobs SET id = id || '~' || archived_at_ms, dedup_key = '' WHERE id = ? AND archived_at_ms > 0`, record.ID); err != nil {
+		return fmt.Errorf("keeping the archived job %q: %w", record.ID, err)
+	}
 	_, err = db.Exec(
 		`INSERT INTO jobs (id, priority, required_tool, depends_on, status, assigned_robot, dedup_key, seq, location,
-			submitted_at_ms, assigned_at_ms, completed_at_ms, attempt)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			submitted_at_ms, assigned_at_ms, completed_at_ms, attempt, expected_robot)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 			priority = excluded.priority,
 			required_tool = excluded.required_tool,
@@ -227,9 +271,10 @@ func saveJob(db execer, record dispatcher.JobRecord) error {
 			assigned_at_ms = excluded.assigned_at_ms,
 			completed_at_ms = excluded.completed_at_ms,
 			attempt = excluded.attempt,
+			expected_robot = excluded.expected_robot,
 			archived_at_ms = 0`,
 		record.ID, record.Priority, record.RequiredTool, string(dependsOnJSON), string(record.Status), record.AssignedRobot, record.DedupKey, record.Seq, record.Location,
-		record.SubmittedAtMs, record.AssignedAtMs, record.CompletedAtMs, record.Attempt,
+		record.SubmittedAtMs, record.AssignedAtMs, record.CompletedAtMs, record.Attempt, record.ExpectedRobot,
 	)
 	if err != nil {
 		return fmt.Errorf("saving job %q: %w", record.ID, err)
@@ -243,15 +288,17 @@ func saveRobot(db execer, r dispatcher.Robot) error {
 		available = 1
 	}
 	_, err := db.Exec(
-		`INSERT INTO robots (id, location, tool, available, load, last_heartbeat_ns)
-		 VALUES (?, ?, ?, ?, ?, ?)
+		`INSERT INTO robots (id, location, tool, available, load, last_heartbeat_ns, stop_capable, self_unavailable)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(id) DO UPDATE SET
 			location = excluded.location,
 			tool = excluded.tool,
 			available = excluded.available,
 			load = excluded.load,
-			last_heartbeat_ns = excluded.last_heartbeat_ns`,
-		r.ID, r.Location, r.Tool, available, r.Load, heartbeatNanos(r.LastHeartbeat),
+			last_heartbeat_ns = excluded.last_heartbeat_ns,
+			stop_capable = excluded.stop_capable,
+			self_unavailable = excluded.self_unavailable`,
+		r.ID, r.Location, r.Tool, available, r.Load, heartbeatNanos(r.LastHeartbeat), r.StopCapable, r.SelfReportedUnavailable,
 	)
 	if err != nil {
 		return fmt.Errorf("saving robot %q: %w", r.ID, err)
@@ -274,7 +321,7 @@ func (s *Store) LoadAll() ([]dispatcher.JobRecord, []dispatcher.Robot, error) {
 
 func (s *Store) loadJobs() ([]dispatcher.JobRecord, error) {
 	rows, err := s.db.Query(`SELECT id, priority, required_tool, depends_on, status, assigned_robot, dedup_key, seq, location,
-		submitted_at_ms, assigned_at_ms, completed_at_ms, attempt FROM jobs WHERE archived_at_ms = 0`)
+		submitted_at_ms, assigned_at_ms, completed_at_ms, attempt, expected_robot FROM jobs WHERE archived_at_ms = 0`)
 	if err != nil {
 		return nil, fmt.Errorf("loading jobs: %w", err)
 	}
@@ -292,7 +339,7 @@ func scanJobs(rows *sql.Rows) ([]dispatcher.JobRecord, error) {
 			status        string
 		)
 		if err := rows.Scan(&record.ID, &record.Priority, &record.RequiredTool, &dependsOnJSON, &status, &record.AssignedRobot, &record.DedupKey, &record.Seq, &record.Location,
-			&record.SubmittedAtMs, &record.AssignedAtMs, &record.CompletedAtMs, &record.Attempt); err != nil {
+			&record.SubmittedAtMs, &record.AssignedAtMs, &record.CompletedAtMs, &record.Attempt, &record.ExpectedRobot); err != nil {
 			return nil, fmt.Errorf("scanning job row: %w", err)
 		}
 		if err := json.Unmarshal([]byte(dependsOnJSON), &record.DependsOn); err != nil {
@@ -308,7 +355,7 @@ func scanJobs(rows *sql.Rows) ([]dispatcher.JobRecord, error) {
 }
 
 func (s *Store) loadRobots() ([]dispatcher.Robot, error) {
-	rows, err := s.db.Query(`SELECT id, location, tool, available, load, last_heartbeat_ns FROM robots`)
+	rows, err := s.db.Query(`SELECT id, location, tool, available, load, last_heartbeat_ns, stop_capable, self_unavailable FROM robots`)
 	if err != nil {
 		return nil, fmt.Errorf("loading robots: %w", err)
 	}
@@ -321,7 +368,7 @@ func (s *Store) loadRobots() ([]dispatcher.Robot, error) {
 			available int
 			heartbeat int64
 		)
-		if err := rows.Scan(&r.ID, &r.Location, &r.Tool, &available, &r.Load, &heartbeat); err != nil {
+		if err := rows.Scan(&r.ID, &r.Location, &r.Tool, &available, &r.Load, &heartbeat, &r.StopCapable, &r.SelfReportedUnavailable); err != nil {
 			return nil, fmt.Errorf("scanning robot row: %w", err)
 		}
 		r.Available = available != 0
@@ -391,7 +438,7 @@ func (s *Store) LoadArchived(offset, limit int) ([]dispatcher.JobRecord, int, er
 		sqlLimit = limit
 	}
 	rows, err := s.db.Query(`SELECT id, priority, required_tool, depends_on, status, assigned_robot, dedup_key, seq, location,
-		submitted_at_ms, assigned_at_ms, completed_at_ms, attempt FROM jobs WHERE archived_at_ms > 0
+		submitted_at_ms, assigned_at_ms, completed_at_ms, attempt, expected_robot FROM jobs WHERE archived_at_ms > 0
 		ORDER BY completed_at_ms, seq LIMIT ? OFFSET ?`, sqlLimit, offset)
 	if err != nil {
 		return nil, 0, fmt.Errorf("loading archived jobs: %w", err)
@@ -406,9 +453,12 @@ func (s *Store) LoadArchived(offset, limit int) ([]dispatcher.JobRecord, int, er
 
 // SaveStopAck implements dispatcher.StopAckStore: one acknowledgement per job and attempt.
 func (s *Store) SaveStopAck(a dispatcher.StopAckRecord) error {
-	if _, err := s.db.Exec(`INSERT INTO stop_acks (job_id, attempt, robot_id, at_ms) VALUES (?, ?, ?, ?)
+	if err := s.durably(func() error {
+		_, err := s.db.Exec(`INSERT INTO stop_acks (job_id, attempt, robot_id, at_ms) VALUES (?, ?, ?, ?)
 		ON CONFLICT(job_id, attempt) DO UPDATE SET robot_id = excluded.robot_id, at_ms = excluded.at_ms`,
-		a.JobID, a.Attempt, a.RobotID, a.AtMs); err != nil {
+			a.JobID, a.Attempt, a.RobotID, a.AtMs)
+		return err
+	}); err != nil {
 		return fmt.Errorf("saving the stop acknowledgement of job %q: %w", a.JobID, err)
 	}
 	return nil
@@ -420,8 +470,11 @@ func (s *Store) SaveHold(held bool) error {
 	if held {
 		value = "1"
 	}
-	if _, err := s.db.Exec(`INSERT INTO settings (key, value) VALUES ('hold', ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, value); err != nil {
+	if err := s.durably(func() error {
+		_, err := s.db.Exec(`INSERT INTO settings (key, value) VALUES ('hold', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, value)
+		return err
+	}); err != nil {
 		return fmt.Errorf("saving the hold: %w", err)
 	}
 	return nil

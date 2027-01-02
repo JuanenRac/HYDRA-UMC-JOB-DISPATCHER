@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/JuanenRac/HYDRA-UMC-JOB-DISPATCHER/src/dispatcher"
 )
@@ -35,6 +37,7 @@ const MaxBodyBytes = 64 * 1024
 
 // Server wraps a dispatcher.Engine with HTTP handlers.
 type Server struct {
+	maxID  int
 	engine *dispatcher.Engine
 	mux    *http.ServeMux
 	token  string
@@ -85,9 +88,29 @@ func (s *Server) SetMaxBodyBytes(n int64) {
 	}
 }
 
+// DefaultMaxIDLength is the longest job, robot or tool identifier accepted unless SetMaxIDLength says otherwise.
+const DefaultMaxIDLength = 128
+
+// SetMaxIDLength changes the limit of the identifiers; 0 removes the check of length and characters.
+func (s *Server) SetMaxIDLength(n int) { s.maxID = n }
+
+// checkIDs answers false (after writing the 400) when an identifier is too long or carries control characters.
+func (s *Server) checkIDs(w http.ResponseWriter, ids ...string) bool {
+	if s.maxID <= 0 {
+		return true
+	}
+	for _, id := range ids {
+		if utf8.RuneCountInString(id) > s.maxID || strings.IndexFunc(id, unicode.IsControl) >= 0 {
+			writeError(w, http.StatusBadRequest, fmt.Errorf("an identifier is longer than %d characters or has control characters", s.maxID))
+			return false
+		}
+	}
+	return true
+}
+
 // New builds a Server ready to be used as an http.Handler.
 func New(engine *dispatcher.Engine) *Server {
-	s := &Server{engine: engine, mux: http.NewServeMux(), maxBody: MaxBodyBytes}
+	s := &Server{engine: engine, mux: http.NewServeMux(), maxBody: MaxBodyBytes, maxID: DefaultMaxIDLength}
 	s.mux.HandleFunc("/jobs", s.handleJobs)
 	s.mux.HandleFunc("/jobs/submit", s.handleSubmitJob)
 	s.mux.HandleFunc("/jobs/complete", s.handleCompleteJob)
@@ -291,6 +314,9 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, errors.New("\"id\" is required"))
 			return
 		}
+		if !s.checkIDs(w, req.ID, req.RequiredTool) {
+			return
+		}
 		if !s.checkProposal(w, r, req.Proposal, req.ExpectedRobotID) {
 			return
 		}
@@ -300,6 +326,9 @@ func (s *Server) handleJobs(w http.ResponseWriter, r *http.Request) {
 			RequiredTool: req.RequiredTool,
 			Location:     req.Location,
 			DependsOn:    req.DependsOn,
+		}
+		if s.proposals != nil && hasProposal(req.Proposal) {
+			job.ExpectedRobot = req.ExpectedRobotID
 		}
 		if err := s.engine.AddJob(job); err != nil {
 			if errors.Is(err, dispatcher.ErrInvalidJob) || errors.Is(err, dispatcher.ErrUnknownDep) {
@@ -458,6 +487,9 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, errors.New("\"id\" is required"))
 		return
 	}
+	if !s.checkIDs(w, req.ID, req.RequiredTool) {
+		return
+	}
 	if !s.checkProposal(w, r, req.Proposal, req.ExpectedRobotID) {
 		return
 	}
@@ -468,6 +500,9 @@ func (s *Server) handleSubmitJob(w http.ResponseWriter, r *http.Request) {
 		Location:     req.Location,
 		DependsOn:    req.DependsOn,
 		DedupKey:     req.DedupKey,
+	}
+	if s.proposals != nil && hasProposal(req.Proposal) {
+		job.ExpectedRobot = req.ExpectedRobotID
 	}
 	stored, result, err := s.engine.SubmitJob(job)
 	if err != nil {
@@ -587,6 +622,10 @@ func (s *Server) handleCancelJob(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusNotFound
 		case errors.Is(err, dispatcher.ErrJobInFlight), errors.Is(err, dispatcher.ErrJobFinished):
 			status = http.StatusConflict
+		case errors.Is(err, dispatcher.ErrStopRequested):
+			status = http.StatusAccepted
+		case errors.Is(err, dispatcher.ErrNotSaved):
+			status = http.StatusInternalServerError
 		}
 		writeError(w, status, err)
 		return
@@ -622,6 +661,13 @@ func (s *Server) handleRobots(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !s.robotMaySpeak(w, r, req.ID) {
+			return
+		}
+		tool := ""
+		if req.Tool != nil {
+			tool = *req.Tool
+		}
+		if !s.checkIDs(w, req.ID, tool) {
 			return
 		}
 		s.engine.UpdateRobot(dispatcher.RobotUpdate{
@@ -972,7 +1018,7 @@ func (s *Server) handleJobByID(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimPrefix(r.URL.Path, "/jobs/")
 	job, ok := s.engine.Job(id)
 	if id == "" || !ok {
-		writeError(w, http.StatusNotFound, fmt.Errorf("unknown job %q", id))
+		writeError(w, http.StatusNotFound, fmt.Errorf("unknown job %q (a job that ended long ago is archived: GET /jobs?archived=1)", id))
 		return
 	}
 	writeJSON(w, http.StatusOK, job)

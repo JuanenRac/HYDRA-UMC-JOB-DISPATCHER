@@ -10,7 +10,7 @@
 
 **CRITICAL: Do not report safety-critical vulnerabilities through public GitHub issues.**
 
-In a production dispatching system, a security flaw can lead to factory-wide downtime or unauthorized mission injection. If you discover a vulnerability affecting the **Redis state integrity**, **WebSocket mission hijacking**, or **priority escalation**:
+In a production dispatching system, a security flaw can lead to factory-wide downtime or unauthorized mission injection. If you discover a vulnerability affecting the **integrity of the job database (SQLite)**, **hijacking of its HTTP API or event stream**, or **priority escalation**:
 
 1. **Email**: Send a detailed report to `electrohobby3d@gmail.com`.
 2. **Impact**: Describe if the bug allows injecting unauthorized jobs, modifying mission parameters in-flight, or crashing the job queue.

@@ -116,7 +116,24 @@ func (b *MaintenanceBoard) Enabled() bool {
 	return b.cfg.Enabled
 }
 
+// closedProposalsKept is how long a decided or expired proposal stays listed.
+const closedProposalsKept = 7 * 24 * time.Hour
+
+func (b *MaintenanceBoard) pruneLocked(now time.Time) {
+	kept := b.items[:0]
+	for _, p := range b.items {
+		if p.Status == ProposalProposed || now.Sub(time.UnixMilli(p.DecidedAtMs)) <= closedProposalsKept {
+			kept = append(kept, p)
+		}
+	}
+	for i := len(kept); i < len(b.items); i++ {
+		b.items[i] = nil
+	}
+	b.items = kept
+}
+
 func (b *MaintenanceBoard) expireLocked(now time.Time) {
+	b.pruneLocked(now)
 	if b.cfg.ExpireAfter <= 0 {
 		return
 	}

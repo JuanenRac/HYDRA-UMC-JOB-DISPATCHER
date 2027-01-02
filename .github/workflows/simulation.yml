@@ -5,7 +5,7 @@
 #
 # Runs the real queue engine against a simulated fleet of robots with injected faults (robots that
 # fail a job or fall silent) and a controlled clock. No robot, no controller, no hardware.
-# It runs on every push and pull request, by hand, and once a week.
+# It runs on every push and pull request, and by hand.
 # =============================================================================
 name: Simulation bench
 
